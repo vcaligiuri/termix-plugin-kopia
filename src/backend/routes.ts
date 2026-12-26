@@ -96,7 +96,7 @@ async function kopiaApi<T>(
   cfg: KopiaConfig,
   path: string,
   init: RequestInit = {},
-  ctx?: PluginContext,
+  ctx: PluginContext,
 ): Promise<T> {
   let session = await getSession(cfg, ctx as PluginContext, false);
 
@@ -129,7 +129,7 @@ async function kopiaApi<T>(
         rawBody.byteLength,
       ).toString("utf8");
     }
-    return (ctx?.fetch ?? globalThis.fetch)(`${cfg.baseUrl}${path}`, {
+    return ctx.fetch(`${cfg.baseUrl}${path}`, {
       ...restInit,
       ...(redirect ? { redirect } : {}),
       ...(body !== undefined ? { body } : {}),
@@ -192,6 +192,8 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       const status = await kopiaApi<Record<string, unknown>>(
         cfg,
         "/api/v1/repo/status",
+        {},
+        ctx,
       );
       res.json({ connected: true, status });
     } catch (err: any) {
@@ -271,7 +273,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
           source?: { host?: string; userName?: string; path?: string };
           lastSnapshot?: Record<string, unknown>;
         }>;
-      }>(cfg, "/api/v1/sources").catch(() => ({ sources: [] }));
+      }>(cfg, "/api/v1/sources", {}, ctx).catch(() => ({ sources: [] }));
       const sources = (srcData.sources || [])
         .map((e) => e.source)
         .filter(
@@ -300,7 +302,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
         const data = await kopiaApi<
           | { snapshots?: Array<Record<string, unknown>> }
           | Array<Record<string, unknown>>
-        >(cfg, `/api/v1/snapshots?${params.toString()}`).catch(() => ({
+        >(cfg, `/api/v1/snapshots?${params.toString()}`, {}, ctx).catch(() => ({
           snapshots: [],
         }));
         const list = Array.isArray(data) ? data : data.snapshots || [];
@@ -353,6 +355,8 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       const raw = await kopiaApi<Record<string, any>>(
         cfg,
         `/api/v1/objects/${encodeURIComponent(objectId)}`,
+        {},
+        ctx,
       );
       const entries = Array.isArray(raw?.entries)
         ? raw.entries.map((e: Record<string, any>) => ({
@@ -481,6 +485,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(source),
         },
+        ctx,
       );
       res.json({ success: true, output: JSON.stringify(payload) });
     } catch (err: any) {
@@ -504,7 +509,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       const info = await kopiaApi<{
         localHost?: string;
         localUsername?: string;
-      }>(cfg, "/api/v1/sources");
+      }>(cfg, "/api/v1/sources", {}, ctx);
       if (
         info.localHost &&
         (info.localHost !== host || info.localUsername !== userName)
@@ -516,7 +521,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       const qs = new URLSearchParams({ host, userName, path }).toString();
       const out = await kopiaApi<{
         sources?: Record<string, { success?: boolean }>;
-      }>(cfg, `/api/v1/sources/upload?${qs}`, { method: "POST" });
+      }>(cfg, `/api/v1/sources/upload?${qs}`, { method: "POST" }, ctx);
       if (!Object.values(out.sources ?? {}).some((x) => x.success)) {
         return res
           .status(409)
@@ -543,10 +548,12 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       const data = await kopiaApi<Record<string, unknown>>(
         cfg,
         `/api/v1/policies/resolve?${qs}`,
+        {},
+        ctx,
       ).catch(async () => {
         const list = await kopiaApi<{
           policies?: Array<Record<string, unknown>>;
-        }>(cfg, "/api/v1/policies");
+        }>(cfg, "/api/v1/policies", {}, ctx);
         return { policies: list?.policies ?? [] };
       });
       res.json(data);
@@ -568,6 +575,8 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       const data = await kopiaApi<{ items?: Array<{ root: string }> }>(
         await getKopiaConfig(req),
         "/api/v1/mounts",
+        {},
+        ctx,
       );
       const items = data.items ?? [];
       for (const root of staleMounts)
@@ -586,6 +595,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
         await getKopiaConfig(req),
         `/api/v1/mounts/${encodeURIComponent(String(req.params.root))}`,
         { method: "DELETE" },
+        ctx,
       );
       res.json({ success: true });
     } catch (err) {
@@ -622,6 +632,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ root: rootId }),
         },
+        ctx,
       );
       res.json(mount);
     } catch (err) {

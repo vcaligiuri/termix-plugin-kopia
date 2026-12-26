@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+### Changed
+
+- Require `ctx` in `kopiaApi` and pass it from all route handlers so outbound requests always use `ctx.fetch`.
+
 ## 1.0.1
 
 ### Changed

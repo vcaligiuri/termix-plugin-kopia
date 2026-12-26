@@ -1,7 +1,7 @@
 {
   "id": "kopia",
   "name": "Kopia",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "View repository status, list snapshots, and trigger backups for an existing local Kopia repo.",
   "author": {
     "name": "Victor"
