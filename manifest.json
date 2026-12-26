@@ -1,7 +1,7 @@
 {
   "id": "kopia",
   "name": "Kopia",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "View repository status, list snapshots, and trigger backups for an existing local Kopia repo.",
   "author": {
     "name": "Victor"
@@ -38,6 +38,11 @@
       "name": "KOPIA_SERVER_PASSWORD",
       "description": "Kopia server password, used if KOPIA_API_PASS is unset.",
       "secret": true
+    },
+    {
+      "name": "KOPIA_REPO3_API_URL",
+      "description": "Base HTTP URL for Repo 3 Kopia server API.",
+      "secret": false
     }
   ],
   "engine": {
@@ -69,17 +74,87 @@
     "settings": {
       "admin": [
         {
-          "key": "kopiaApiUrl",
+          "key": "kopiaRepo1Label",
           "type": "string",
-          "labelKey": "settings.admin.kopiaApiUrl.label",
-          "descriptionKey": "settings.admin.kopiaApiUrl.description",
+          "labelKey": "settings.admin.kopiaRepo1Label.label",
+          "descriptionKey": "settings.admin.kopiaRepo1Label.description",
+          "default": "local"
+        },
+        {
+          "key": "kopiaRepo1Url",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo1Url.label",
+          "descriptionKey": "settings.admin.kopiaRepo1Url.description",
           "default": ""
         },
         {
-          "key": "kopiaApiUser",
+          "key": "kopiaRepo1User",
           "type": "string",
-          "labelKey": "settings.admin.kopiaApiUser.label",
-          "descriptionKey": "settings.admin.kopiaApiUser.description",
+          "labelKey": "settings.admin.kopiaRepo1User.label",
+          "descriptionKey": "settings.admin.kopiaRepo1User.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo1Pass",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo1Pass.label",
+          "descriptionKey": "settings.admin.kopiaRepo1Pass.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo2Label",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo2Label.label",
+          "descriptionKey": "settings.admin.kopiaRepo2Label.description",
+          "default": "b2"
+        },
+        {
+          "key": "kopiaRepo2Url",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo2Url.label",
+          "descriptionKey": "settings.admin.kopiaRepo2Url.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo2User",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo2User.label",
+          "descriptionKey": "settings.admin.kopiaRepo2User.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo2Pass",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo2Pass.label",
+          "descriptionKey": "settings.admin.kopiaRepo2Pass.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo3Label",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo3Label.label",
+          "descriptionKey": "settings.admin.kopiaRepo3Label.description",
+          "default": "s3"
+        },
+        {
+          "key": "kopiaRepo3Url",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo3Url.label",
+          "descriptionKey": "settings.admin.kopiaRepo3Url.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo3User",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo3User.label",
+          "descriptionKey": "settings.admin.kopiaRepo3User.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaRepo3Pass",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaRepo3Pass.label",
+          "descriptionKey": "settings.admin.kopiaRepo3Pass.description",
           "default": ""
         }
       ]

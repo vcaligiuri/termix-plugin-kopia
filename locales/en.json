@@ -31,6 +31,54 @@
       "repo3Password": {
         "label": "3rd Repo Password",
         "description": "Optional server password for the third Kopia server."
+      },
+      "kopiaRepo1Label": {
+        "label": "Repo 1 Type / Label",
+        "description": "Display type for Repo 1 (e.g., local, b2, s3, custom)."
+      },
+      "kopiaRepo1Url": {
+        "label": "Repo 1 API URL",
+        "description": "Base HTTP URL for Repo 1 (e.g., http://100.106.217.44:51515)."
+      },
+      "kopiaRepo1User": {
+        "label": "Repo 1 Username",
+        "description": "Basic auth username for Repo 1."
+      },
+      "kopiaRepo1Pass": {
+        "label": "Repo 1 Password",
+        "description": "Server password for Repo 1 (overrides env fallback if set)."
+      },
+      "kopiaRepo2Label": {
+        "label": "Repo 2 Type / Label",
+        "description": "Display type for Repo 2 (e.g., local, b2, s3, custom)."
+      },
+      "kopiaRepo2Url": {
+        "label": "Repo 2 API URL",
+        "description": "Base HTTP URL for Repo 2 (e.g., http://100.106.217.44:51515)."
+      },
+      "kopiaRepo2User": {
+        "label": "Repo 2 Username",
+        "description": "Basic auth username for Repo 2."
+      },
+      "kopiaRepo2Pass": {
+        "label": "Repo 2 Password",
+        "description": "Server password for Repo 2 (overrides env fallback if set)."
+      },
+      "kopiaRepo3Label": {
+        "label": "Repo 3 Type / Label",
+        "description": "Display type for Repo 3 (e.g., local, b2, s3, custom)."
+      },
+      "kopiaRepo3Url": {
+        "label": "Repo 3 API URL",
+        "description": "Base HTTP URL for Repo 3 (e.g., http://100.106.217.44:51515)."
+      },
+      "kopiaRepo3User": {
+        "label": "Repo 3 Username",
+        "description": "Basic auth username for Repo 3."
+      },
+      "kopiaRepo3Pass": {
+        "label": "Repo 3 Password",
+        "description": "Server password for Repo 3 (overrides env fallback if set)."
       }
     }
   },

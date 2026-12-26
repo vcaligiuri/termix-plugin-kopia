@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+### Changed
+
+- Add UI-configurable Repo 1, Repo 2, and Repo 3 settings (label, URL, username, password) in `manifest.json` and `locales/en.json`.
+- Generalize `getKopiaConfig` in `src/backend/routes.ts` with legacy/env fallbacks while keeping `ctx.fetch` SSRF checks.
+
 ## 1.0.3
 
 ### Changed

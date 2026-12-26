@@ -166,23 +166,58 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
   });
 
   const getKopiaConfig = async (req: Request): Promise<KopiaConfig> => {
-    const isB2 = req.query?.repo === "b2";
-    const settingUrl = (await ctx.settings.get<string>("kopiaApiUrl"))?.trim();
-    const settingUser = (
-      await ctx.settings.get<string>("kopiaApiUser")
+    const rawRepo = String(req.query?.repo ?? "1").toLowerCase();
+    const slot: "1" | "2" | "3" =
+      rawRepo === "2" || rawRepo === "b2" ? "2" : rawRepo === "3" ? "3" : "1";
+
+    const settingUrl = (
+      await ctx.settings.get<string>(`kopiaRepo${slot}Url`)
     )?.trim();
-    const baseUrl = (
-      isB2
-        ? process.env.KOPIA_B2_API_URL || "http://kopia-b2:51515"
-        : settingUrl || process.env.KOPIA_API_URL || "http://172.29.0.1:51515"
-    ).replace(/\/+$/, "");
-    const user =
-      (isB2 ? "" : settingUser) || process.env.KOPIA_API_USER || "victor";
-    const pass =
-      process.env.KOPIA_API_PASS || process.env.KOPIA_SERVER_PASSWORD || "";
-    if (!pass) {
-      throw new Error("KOPIA_API_PASS or KOPIA_SERVER_PASSWORD is not set");
+    const settingUser = (
+      await ctx.settings.get<string>(`kopiaRepo${slot}User`)
+    )?.trim();
+    const settingPass = (
+      await ctx.settings.get<string>(`kopiaRepo${slot}Pass`)
+    )?.trim();
+
+    const legacyUrl =
+      slot === "1"
+        ? (await ctx.settings.get<string>("kopiaApiUrl"))?.trim()
+        : "";
+    const legacyUser =
+      slot === "1"
+        ? (await ctx.settings.get<string>("kopiaApiUser"))?.trim()
+        : "";
+
+    const envUrl =
+      slot === "1"
+        ? process.env.KOPIA_API_URL || "http://172.29.0.1:51515"
+        : slot === "2"
+          ? process.env.KOPIA_B2_API_URL || "http://kopia-b2:51515"
+          : process.env.KOPIA_REPO3_API_URL || "";
+
+    const baseUrl = (settingUrl || legacyUrl || envUrl).replace(/\/+$/, "");
+    if (!baseUrl) {
+      throw new Error(`Repo ${slot} API URL is not configured`);
     }
+
+    const user =
+      settingUser ||
+      legacyUser ||
+      (slot === "1" ? process.env.KOPIA_API_USER : "") ||
+      "victor";
+
+    const pass =
+      settingPass ||
+      process.env.KOPIA_API_PASS ||
+      process.env.KOPIA_SERVER_PASSWORD ||
+      "";
+    if (!pass) {
+      throw new Error(
+        `Repo ${slot} password is not set (UI setting or KOPIA_API_PASS/KOPIA_SERVER_PASSWORD)`,
+      );
+    }
+
     return { baseUrl, user, pass };
   };
 
