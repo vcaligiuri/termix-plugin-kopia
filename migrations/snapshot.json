@@ -26,7 +26,9 @@
       "indexes": [
         {
           "name": "idx_p_hello_world_notes_user_id",
-          "columns": ["userId"]
+          "columns": [
+            "userId"
+          ]
         }
       ]
     }

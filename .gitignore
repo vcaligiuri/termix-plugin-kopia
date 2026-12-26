@@ -14,3 +14,7 @@ termix-plugin-signing.key
 .claude/
 .DS_Store
 Thumbs.db
+*.env
+.unpacked/
+*.bak
+*.bak.*

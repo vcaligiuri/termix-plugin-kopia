@@ -61,10 +61,10 @@ describe(`${manifest.id} activate`, () => {
     });
     rendered.renderTab("hello-world", { isVisible: true });
     await screen.findByText(locales.tab.empty);
-    fireEvent.change(screen.getByPlaceholderText(locales.tab.placeholder), {
+    fireEvent.change(screen.getByPlaceholderText("/path/to/backup"), {
       target: { value: "note" },
     });
-    fireEvent.click(screen.getByText(locales.tab.add));
+    fireEvent.click(screen.getByText("Snapshot"));
     expect(await screen.findByText(locales.tab.error)).toBeTruthy();
   });
 });

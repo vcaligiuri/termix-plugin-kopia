@@ -1,76 +1,606 @@
 import type { Request, Response, Router } from "express";
-import { desc, eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
 
-// The table object ctx.db.define hands back. Drizzle's own types are
-// per dialect, so the routes treat it loosely.
-type NotesTable = any;
+type KopiaSession = {
+  cookieHeader: string;
+  csrfToken: string;
+  expiresAt: number;
+};
+
+type KopiaConfig = {
+  baseUrl: string;
+  user: string;
+  pass: string;
+};
+
+type SessionKey = string;
+const sessionCache = new Map<SessionKey, KopiaSession>();
+const refreshPromises = new Map<SessionKey, Promise<KopiaSession>>();
+function sessionKey(cfg: KopiaConfig & { repoId?: string }): SessionKey {
+  return cfg.repoId ? `repo:${cfg.repoId}` : `${cfg.baseUrl}|${cfg.user}`;
+}
+
+function extractCookies(res: globalThis.Response): string[] {
+  const headersWithGetSetCookie = res.headers as Headers & {
+    getSetCookie?: () => string[];
+  };
+  const rawList =
+    typeof headersWithGetSetCookie.getSetCookie === "function"
+      ? headersWithGetSetCookie.getSetCookie()
+      : [];
+  return rawList
+    .map((line) => line.split(";", 1)[0]?.trim())
+    .filter((pair): pair is string => Boolean(pair));
+}
+
+async function fetchKopiaSession(cfg: KopiaConfig): Promise<KopiaSession> {
+  const basic = Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64");
+  const res = await fetch(`${cfg.baseUrl}/`, {
+    headers: { Authorization: `Basic ${basic}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Kopia session bootstrap failed: HTTP ${res.status}`);
+  }
+
+  const html = await res.text();
+  const csrfMatch = html.match(
+    /<meta\s+name="kopia-csrf-token"\s+content="([^"]+)"/i,
+  );
+  if (!csrfMatch?.[1]) {
+    throw new Error("Kopia CSRF meta tag missing from /");
+  }
+
+  const cookies = extractCookies(res);
+  if (cookies.length === 0) {
+    throw new Error("Kopia Set-Cookie headers missing from /");
+  }
+
+  return {
+    cookieHeader: cookies.join("; "),
+    csrfToken: csrfMatch[1],
+    expiresAt: Date.now() + 40_000,
+  };
+}
+
+const SNAPSHOT_CACHE_TTL_MS = 15_000;
+const snapshotCache = new Map<
+  string,
+  { expiresAt: number; payload: { snapshots: Array<Record<string, unknown>> } }
+>();
+const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
+
+async function getSession(
+  cfg: KopiaConfig & { repoId?: string },
+  forceRefresh = false,
+): Promise<KopiaSession> {
+  const key = sessionKey(cfg);
+  const cached = sessionCache.get(key);
+  if (!forceRefresh && cached && Date.now() < cached.expiresAt) return cached;
+  let inflight = refreshPromises.get(key);
+  if (!inflight) {
+    inflight = fetchKopiaSession(cfg).finally(() =>
+      refreshPromises.delete(key),
+    );
+    refreshPromises.set(key, inflight);
+  }
+  const next = await inflight;
+  sessionCache.set(key, next);
+  return next;
+}
+
+async function kopiaApi<T>(
+  cfg: KopiaConfig,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  let session = await getSession(cfg, false);
+
+  const send = (s: KopiaSession) =>
+    fetch(`${cfg.baseUrl}${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers || {}),
+        Authorization: `Basic ${Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64")}`,
+        Cookie: s.cookieHeader,
+        "X-Kopia-Csrf-Token": s.csrfToken,
+      },
+    });
+
+  let res = await send(session);
+  if (res.status === 401 || res.status === 403) {
+    session = await getSession(cfg, true);
+    res = await send(session);
+  }
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(
+      `Kopia API ${path} failed: HTTP ${res.status} ${body.slice(0, 200)}`,
+    );
+  }
+
+  const text = await res.text();
+  return (text ? JSON.parse(text) : {}) as T;
+}
 
 export function registerRoutes(
   router: Router,
   ctx: PluginContext,
-  notesTable: NotesTable,
+  _notesTable?: any,
 ): void {
   router.use(ctx.rbac.require("use") as never);
 
-  const client = () => ctx.db.client<BetterSQLite3Database>();
-  const actor = () => ctx.currentActor() as string;
-
-  /**
-   * @openapi
-   * /plugin-api/hello-world/notes:
-   *   get:
-   *     summary: List the signed-in user's notes and the admin greeting
-   *     tags:
-   *       - Hello World
-   *     responses:
-   *       200:
-   *         description: The greeting and the notes, newest first
-   */
-  router.get("/notes", async (_req: Request, res: Response) => {
-    const db = await client();
-    const rows = await db
-      .select()
-      .from(notesTable)
-      .where(eq(notesTable.userId, actor()))
-      .orderBy(desc(notesTable.id));
-    const greeting = (await ctx.settings.get<string>("greeting")) ?? "Hello";
-    res.json({ greeting, notes: rows });
+  // The B2 mirror is view-only.
+  router.use((req: Request, res: Response, next) => {
+    if (req.query?.repo === "b2" && req.method !== "GET") {
+      return res.status(403).json({ error: "The B2 mirror is read-only" });
+    }
+    next();
   });
 
-  /**
-   * @openapi
-   * /plugin-api/hello-world/notes:
-   *   post:
-   *     summary: Add a note for the signed-in user
-   *     tags:
-   *       - Hello World
-   *     requestBody:
-   *       required: true
-   *       content:
-   *         application/json:
-   *           schema:
-   *             type: object
-   *             properties:
-   *               text:
-   *                 type: string
-   *     responses:
-   *       201:
-   *         description: Note added
-   *       400:
-   *         description: Missing or empty text
-   */
-  router.post("/notes", async (req: Request, res: Response) => {
-    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
-    if (!text || text.length > 1000) {
-      return res.status(400).json({ error: "text is required" });
+  const getKopiaConfig = async (req: Request): Promise<KopiaConfig> => {
+    const isB2 = req.query?.repo === "b2";
+    const settingUrl = (await ctx.settings.get<string>("kopiaApiUrl"))?.trim();
+    const settingUser = (
+      await ctx.settings.get<string>("kopiaApiUser")
+    )?.trim();
+    const baseUrl = (
+      isB2
+        ? process.env.KOPIA_B2_API_URL || "http://kopia-b2:51515"
+        : settingUrl || process.env.KOPIA_API_URL || "http://172.29.0.1:51515"
+    ).replace(/\/+$/, "");
+    const user =
+      (isB2 ? "" : settingUser) || process.env.KOPIA_API_USER || "victor";
+    const pass =
+      process.env.KOPIA_API_PASS || process.env.KOPIA_SERVER_PASSWORD || "";
+    if (!pass) {
+      throw new Error("KOPIA_API_PASS or KOPIA_SERVER_PASSWORD is not set");
     }
-    const db = await client();
-    // No returning(): MySQL does not support it.
-    await db.insert(notesTable).values({ userId: actor(), text });
-    // SQLite only reaches disk when asked.
-    await ctx.db.persist();
-    res.status(201).json({ success: true });
+    return { baseUrl, user, pass };
+  };
+
+  router.get("/status", async (req: Request, res: Response) => {
+    try {
+      const cfg = await getKopiaConfig(req);
+      const status = await kopiaApi<Record<string, unknown>>(
+        cfg,
+        "/api/v1/repo/status",
+      );
+      res.json({ connected: true, status });
+    } catch (err: any) {
+      res.status(500).json({
+        connected: false,
+        error: err?.message || "Failed to read Kopia status",
+      });
+    }
+  });
+
+  const normalizeSnapshot = (
+    snap: Record<string, any>,
+    fallbackSrc?: { host?: string; userName?: string; path?: string },
+  ) => {
+    const src =
+      (snap.source && typeof snap.source === "object"
+        ? snap.source
+        : fallbackSrc) || {};
+    const rootEntry =
+      snap.rootEntry && typeof snap.rootEntry === "object"
+        ? snap.rootEntry
+        : {};
+    const summ =
+      (snap.summary && typeof snap.summary === "object"
+        ? snap.summary
+        : null) ||
+      (rootEntry.summ && typeof rootEntry.summ === "object"
+        ? rootEntry.summ
+        : {});
+    const rootId = String(
+      snap.rootID || snap.rootObjectId || snap.root || rootEntry.obj || "",
+    );
+    const bytes =
+      Number(summ.size ?? summ.totalSize ?? snap.stats?.totalSize ?? 0) || 0;
+    const files =
+      Number(summ.totalFileCount ?? summ.files ?? snap.stats?.fileCount ?? 0) ||
+      0;
+    const dirs =
+      Number(summ.totalDirCount ?? summ.dirs ?? snap.stats?.dirCount ?? 0) || 0;
+    return {
+      ...snap,
+      id: String(snap.id ?? rootId ?? ""),
+      rootId,
+      path: String(src.path ?? snap.path ?? "/"),
+      host: String(src.host ?? snap.host ?? ""),
+      userName: String(src.userName ?? snap.userName ?? ""),
+      source: {
+        host: src.host ?? "",
+        userName: src.userName ?? "",
+        path: src.path ?? "/",
+      },
+      bytes,
+      files,
+      dirs,
+      stats: { totalSize: bytes, fileCount: files, dirCount: dirs },
+    };
+  };
+
+  router.get("/snapshots", async (req: Request, res: Response) => {
+    try {
+      const cfg = await getKopiaConfig(req);
+      const qHost =
+        typeof req.query?.host === "string" ? req.query.host.trim() : "";
+      const qUser =
+        typeof req.query?.userName === "string"
+          ? req.query.userName.trim()
+          : "";
+      const qPath =
+        typeof req.query?.path === "string" ? req.query.path.trim() : "";
+      const cacheKey = `${cfg.baseUrl}|${qHost}|${qUser}|${qPath}`;
+      const hit = snapshotCache.get(cacheKey);
+      if (hit && Date.now() < hit.expiresAt) {
+        return res.json(hit.payload);
+      }
+      const srcData = await kopiaApi<{
+        sources?: Array<{
+          source?: { host?: string; userName?: string; path?: string };
+          lastSnapshot?: Record<string, unknown>;
+        }>;
+      }>(cfg, "/api/v1/sources").catch(() => ({ sources: [] }));
+      const sources = (srcData.sources || [])
+        .map((e) => e.source)
+        .filter(
+          (src): src is { host: string; userName: string; path: string } =>
+            Boolean(src && src.host && src.userName && src.path),
+        );
+      const filteredSources = sources.filter(
+        (src) =>
+          (!qHost || src.host === qHost) &&
+          (!qUser || src.userName === qUser) &&
+          (!qPath || src.path === qPath),
+      );
+      const targets =
+        filteredSources.length > 0
+          ? filteredSources
+          : qHost || qUser || qPath
+            ? [{ host: qHost, userName: qUser || cfg.user, path: qPath }]
+            : [];
+      const seen = new Set<string>();
+      const snapshots: Array<Record<string, unknown>> = [];
+      for (const src of targets) {
+        const params = new URLSearchParams();
+        if (src.userName) params.set("userName", src.userName);
+        if (src.host) params.set("host", src.host);
+        if (src.path) params.set("path", src.path);
+        const data = await kopiaApi<
+          | { snapshots?: Array<Record<string, unknown>> }
+          | Array<Record<string, unknown>>
+        >(cfg, `/api/v1/snapshots?${params.toString()}`).catch(() => ({
+          snapshots: [],
+        }));
+        const list = Array.isArray(data) ? data : data.snapshots || [];
+        for (const snap of list) {
+          const norm = normalizeSnapshot(snap, src);
+          const id = norm.id || JSON.stringify(snap);
+          if (!seen.has(id)) {
+            seen.add(id);
+            snapshots.push(norm);
+          }
+        }
+      }
+      if (snapshots.length === 0) {
+        for (const entry of srcData.sources || []) {
+          if (!entry.lastSnapshot || !entry.source) continue;
+          const src = entry.source;
+          if (
+            (qHost && src.host !== qHost) ||
+            (qUser && src.userName !== qUser) ||
+            (qPath && src.path !== qPath)
+          )
+            continue;
+          const norm = normalizeSnapshot(entry.lastSnapshot, src);
+          const id = norm.id || JSON.stringify(entry.lastSnapshot);
+          if (!seen.has(id)) {
+            seen.add(id);
+            snapshots.push(norm);
+          }
+        }
+      }
+      const payload = { snapshots };
+      snapshotCache.set(cacheKey, {
+        expiresAt: Date.now() + SNAPSHOT_CACHE_TTL_MS,
+        payload,
+      });
+      res.json(payload);
+    } catch (err: any) {
+      res
+        .status(500)
+        .json({ error: err?.message || "Failed to list snapshots" });
+    }
+  });
+
+  router.get("/objects/:objectId", async (req: Request, res: Response) => {
+    const objectId = String(req.params.objectId || "").trim();
+    if (!objectId)
+      return res.status(400).json({ error: "objectId is required" });
+    try {
+      const cfg = await getKopiaConfig(req);
+      const raw = await kopiaApi<Record<string, any>>(
+        cfg,
+        `/api/v1/objects/${encodeURIComponent(objectId)}`,
+      );
+      const entries = Array.isArray(raw?.entries)
+        ? raw.entries.map((e: Record<string, any>) => ({
+            name: String(e.name ?? ""),
+            type:
+              e.type === "d" || e.type === "dir" || Boolean(e.dir)
+                ? "dir"
+                : e.type === "s"
+                  ? "s"
+                  : "file",
+            obj: String(e.obj ?? ""),
+            size: Number(e.summ?.size ?? e.size ?? 0) || 0,
+            mtime: e.mtime ?? null,
+            mode: e.mode ?? null,
+          }))
+        : [];
+      entries.sort((a, b) =>
+        a.type === b.type
+          ? a.name.localeCompare(b.name)
+          : a.type === "dir"
+            ? -1
+            : 1,
+      );
+      res.json({ objectId, entries });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "Failed to read object" });
+    }
+  });
+
+  router.get(
+    "/objects/:objectId/download",
+    async (req: Request, res: Response) => {
+      const objectId = String(req.params.objectId || "").trim();
+      const filename = String(req.query?.name || objectId).replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_",
+      );
+      if (!objectId)
+        return res.status(400).json({ error: "objectId is required" });
+      try {
+        const cfg = await getKopiaConfig(req);
+        const session = await getSession(cfg);
+        const basic = Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64");
+        const cookieVal = (session as any).cookieHeader;
+        const csrfVal = (session as any).csrfToken;
+        const r = await fetch(
+          `${cfg.baseUrl}/api/v1/objects/${encodeURIComponent(objectId)}`,
+          {
+            headers: {
+              Authorization: `Basic ${basic}`,
+              ...(cookieVal ? { Cookie: String(cookieVal) } : {}),
+              ...(csrfVal ? { "X-Kopia-Csrf-Token": String(csrfVal) } : {}),
+            },
+          },
+        );
+        if (!r.ok)
+          return res
+            .status(r.status)
+            .json({ error: `Kopia object download failed (${r.status})` });
+        const lenHeader = Number(r.headers.get("content-length") || 0);
+        if (lenHeader > MAX_DOWNLOAD_BYTES) {
+          return res
+            .status(413)
+            .json({ error: `Object exceeds ${MAX_DOWNLOAD_BYTES} byte limit` });
+        }
+        res.setHeader("Content-Type", "application/octet-stream");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${filename}"`,
+        );
+        if (!r.body) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          return res.send(buf);
+        }
+        const reader = r.body.getReader();
+        let total = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > MAX_DOWNLOAD_BYTES) {
+              await reader.cancel().catch(() => {});
+              if (!res.headersSent)
+                res
+                  .status(413)
+                  .json({ error: "Object stream exceeded size limit" });
+              else res.destroy();
+              return;
+            }
+            if (!res.write(Buffer.from(value))) {
+              await new Promise<void>((resolve) => res.once("drain", resolve));
+            }
+          }
+          res.end();
+        } catch (streamErr) {
+          reader.cancel().catch(() => {});
+          if (!res.headersSent)
+            res.status(502).json({ error: "Stream interrupted" });
+          else res.destroy();
+        }
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || "Download failed" });
+      }
+    },
+  );
+
+  router.post("/snapshot", async (req: Request, res: Response) => {
+    const targetPath =
+      typeof req.body?.path === "string" ? req.body.path.trim() : "";
+    if (!targetPath) {
+      return res.status(400).json({ error: "path is required" });
+    }
+    try {
+      const cfg = await getKopiaConfig(req);
+      const [host, ...rest] = targetPath.split(":");
+      const source =
+        rest.length > 0 && host
+          ? { host, userName: cfg.user, path: rest.join(":") }
+          : { path: targetPath };
+      const payload = await kopiaApi<Record<string, unknown>>(
+        cfg,
+        "/api/v1/snapshots",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(source),
+        },
+      );
+      res.json({ success: true, output: JSON.stringify(payload) });
+    } catch (err: any) {
+      res.status(500).json({
+        error: err?.message || "Snapshot failed",
+      });
+    }
+  });
+
+  router.post("/snapshots/create", async (req: Request, res: Response) => {
+    const host = String(req.body?.host || "");
+    const userName = String(req.body?.userName || "");
+    const path = String(req.body?.path || "");
+    // All three are required: an empty filter would snapshot every source.
+    if (!host || !userName || !path)
+      return res
+        .status(400)
+        .json({ error: "host, userName and path are required" });
+    try {
+      const cfg = await getKopiaConfig(req);
+      const info = await kopiaApi<{
+        localHost?: string;
+        localUsername?: string;
+      }>(cfg, "/api/v1/sources");
+      if (
+        info.localHost &&
+        (info.localHost !== host || info.localUsername !== userName)
+      ) {
+        return res
+          .status(409)
+          .json({
+            error: `This server can only snapshot ${info.localUsername}@${info.localHost}. Run this one from ${host}.`,
+          });
+      }
+      const qs = new URLSearchParams({ host, userName, path }).toString();
+      const out = await kopiaApi<{
+        sources?: Record<string, { success?: boolean }>;
+      }>(cfg, `/api/v1/sources/upload?${qs}`, { method: "POST" });
+      if (!Object.values(out.sources ?? {}).some((x) => x.success)) {
+        return res
+          .status(409)
+          .json({ error: "Kopia did not start a snapshot for this path" });
+      }
+      snapshotCache.clear();
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(502).json({ error: err?.message || "Snapshot failed" });
+    }
+  });
+
+  router.get("/policy", async (req: Request, res: Response) => {
+    try {
+      const cfg = await getKopiaConfig(req);
+      const host = String(req.query?.host || "");
+      const userName = String(req.query?.userName || "root");
+      const targetPath = String(req.query?.path || "/");
+      const qs = new URLSearchParams({
+        host,
+        userName,
+        path: targetPath,
+      }).toString();
+      const data = await kopiaApi<Record<string, unknown>>(
+        cfg,
+        `/api/v1/policies/resolve?${qs}`,
+      ).catch(async () => {
+        const list = await kopiaApi<{
+          policies?: Array<Record<string, unknown>>;
+        }>(cfg, "/api/v1/policies");
+        return { policies: list?.policies ?? [] };
+      });
+      res.json(data);
+    } catch (err) {
+      res.status(200).json({
+        error: err instanceof Error ? err.message : String(err),
+        retention: {},
+        files: {},
+        scheduling: {},
+        compression: {},
+      });
+    }
+  });
+  // Mounts Kopia still lists but can no longer unmount.
+  const staleMounts = new Set<string>();
+
+  router.get("/mounts", async (req: Request, res: Response) => {
+    try {
+      const data = await kopiaApi<{ items?: Array<{ root: string }> }>(
+        await getKopiaConfig(req),
+        "/api/v1/mounts",
+      );
+      const items = data.items ?? [];
+      for (const root of staleMounts)
+        if (!items.some((m) => m.root === root)) staleMounts.delete(root);
+      res.json({ items: items.filter((m) => !staleMounts.has(m.root)) });
+    } catch (err) {
+      res
+        .status(502)
+        .json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete("/mounts/:root", async (req: Request, res: Response) => {
+    try {
+      await kopiaApi(
+        await getKopiaConfig(req),
+        `/api/v1/mounts/${encodeURIComponent(String(req.params.root))}`,
+        { method: "DELETE" },
+      );
+      res.json({ success: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/failed to unmount .*Invalid argument|not mounted/i.test(msg)) {
+        staleMounts.add(String(req.params.root));
+        return res.json({ success: true, stale: true });
+      }
+      res
+        .status(502)
+        .json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/mounts", async (req: Request, res: Response) => {
+    try {
+      const cfg = await getKopiaConfig(req);
+      const rootId = String(req.body?.rootId || "").trim();
+      if (!rootId) return res.status(400).json({ error: "rootId is required" });
+      if (staleMounts.has(rootId))
+        return res
+          .status(409)
+          .json({
+            error:
+              "This mount is stuck. Restart your Kopia server, then refresh.",
+          });
+      const mount = await kopiaApi<Record<string, unknown>>(
+        cfg,
+        "/api/v1/mounts",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ root: rootId }),
+        },
+      );
+      res.json(mount);
+    } catch (err) {
+      res
+        .status(502)
+        .json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 }
