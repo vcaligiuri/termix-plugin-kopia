@@ -1,15 +1,11 @@
 import type { Router } from "express";
-import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
-import { notes } from "./tables.js";
-import { registerOperations } from "./operations.js";
 import { registerRoutes } from "./routes.js";
+import { registerOperations } from "./operations.js";
 
-export async function activate(ctx: PluginContext) {
-  const notesTable = await ctx.db.define(notes);
-  registerRoutes(ctx.http.router<Router>(), ctx, notesTable);
-  registerOperations(ctx, notesTable);
-}
+type BackendContext = Parameters<typeof registerRoutes>[1];
 
-export async function deactivate() {
-  // Everything registered through ctx is disposed by core.
+export async function activate(ctx: BackendContext): Promise<void> {
+  const router = ctx.http.router() as Router;
+  registerRoutes(router, ctx);
+  registerOperations(ctx);
 }

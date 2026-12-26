@@ -1,24 +1,56 @@
 {
   "$schema": "https://raw.githubusercontent.com/Termix-SSH/Termix/main/scripts/authz/authz.schema.json",
-  "seed": [
-    {
-      "as": "owner",
-      "method": "POST",
-      "path": "/plugin-api/hello-world/notes",
-      "body": { "text": "authz-own-note" }
-    }
-  ],
+  "seed": [],
   "routes": {
-    "GET /plugin-api/hello-world/notes": {
+    "GET /plugin-api/kopia/status": {
       "access": "user",
-      "permission": "hello-world.use",
-      "filtered": true,
-      "note": "Lists only the caller's own notes"
+      "permission": "kopia.use",
+      "note": "Returns Kopia repository status"
     },
-    "POST /plugin-api/hello-world/notes": {
+    "GET /plugin-api/kopia/snapshots": {
       "access": "user",
-      "permission": "hello-world.use",
-      "body": { "text": "authz" }
+      "permission": "kopia.use",
+      "note": "Lists snapshots from configured Kopia repositories"
+    },
+    "GET /plugin-api/kopia/objects/:objectId": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Browses a Kopia snapshot object"
+    },
+    "GET /plugin-api/kopia/objects/:objectId/download": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Downloads a file from a Kopia snapshot"
+    },
+    "POST /plugin-api/kopia/snapshot": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Triggers a Kopia snapshot"
+    },
+    "POST /plugin-api/kopia/snapshots/create": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Creates a new Kopia snapshot"
+    },
+    "GET /plugin-api/kopia/policy": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Reads Kopia policy for a source"
+    },
+    "GET /plugin-api/kopia/mounts": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Lists active Kopia mounts"
+    },
+    "DELETE /plugin-api/kopia/mounts/:root": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Unmounts a Kopia snapshot or clears a stale ghost mount"
+    },
+    "POST /plugin-api/kopia/mounts": {
+      "access": "user",
+      "permission": "kopia.use",
+      "note": "Mounts a Kopia snapshot"
     }
   }
 }

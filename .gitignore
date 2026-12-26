@@ -14,3 +14,15 @@ termix-plugin-signing.key
 .claude/
 .DS_Store
 Thumbs.db
+*.env
+.unpacked/
+*.bak
+*.bak.*
+.env
+.env.*
+*.tmxplug
+*.tmxplug.sig
+*.key
+*.bak*
+dist/
+node_modules/

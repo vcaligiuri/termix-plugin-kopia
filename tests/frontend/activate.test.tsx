@@ -1,70 +1,68 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import React from "react";
 import {
-  renderWithApp,
-  type RenderedPluginApp,
-} from "@termix-ssh/plugin-sdk/testing";
-import type { PluginManifest } from "@termix-ssh/plugin-sdk/manifest";
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import * as plugin from "../../src/frontend/index";
-import manifestJson from "../../manifest.json";
-import locales from "../../locales/en.json";
 
-const manifest = manifestJson as unknown as PluginManifest;
-
-let rendered: RenderedPluginApp | null = null;
-
-afterEach(async () => {
-  await rendered?.deactivate();
-  rendered = null;
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
 });
 
-describe(`${manifest.id} activate`, () => {
-  it("registers the rail item and tab", async () => {
-    rendered = await renderWithApp(plugin, { manifest, locales });
-    expect(rendered.registered.tabs()).toEqual(["hello-world"]);
-    expect(rendered.registered.railItems()).toEqual([
-      expect.objectContaining({
-        id: "hello-world",
-        permission: "hello-world.use",
-      }),
-    ]);
+type TabComp = React.ComponentType<{ isVisible?: boolean }>;
+
+function mountKopiaTab() {
+  let TabComponent: TabComp | null = null;
+  const railItems: Array<Record<string, unknown>> = [];
+  const app = {
+    registerRailItem(item: Record<string, unknown>) {
+      railItems.push(item);
+    },
+    registerTab(id: string, component: TabComp) {
+      if (id === "kopia") TabComponent = component;
+    },
+  };
+  plugin.activate(app as never);
+  expect(railItems.some((item) => item.id === "kopia")).toBe(true);
+  if (!TabComponent) throw new Error("kopia tab was not registered");
+  const Component = TabComponent;
+  return render(<Component isVisible={true} />);
+}
+
+describe("kopia activate", () => {
+  it("registers and renders the Kopia tab", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/mounts")) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ snapshots: [] }), { status: 200 });
+    });
+
+    mountKopiaTab();
+    expect(await screen.findByText("Local repository")).toBeTruthy();
+    expect(screen.getByText("S3/B2")).toBeTruthy();
   });
 
-  it("shows the greeting and notes", async () => {
-    rendered = await renderWithApp(plugin, {
-      manifest,
-      locales,
-      api: {
-        get: vi.fn(async () => ({
-          data: {
-            greeting: "Hi there",
-            notes: [{ id: 1, text: "first", createdAt: "" }],
-          },
-        })),
-      } as never,
+  it("shows an error banner when fetching snapshots fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/mounts")) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      return new Response("backend offline", { status: 502 });
     });
-    rendered.renderTab("hello-world", { isVisible: true });
-    expect(await screen.findByText("Hi there")).toBeTruthy();
-    expect(screen.getByText("first")).toBeTruthy();
-  });
 
-  it("shows an error when a note cannot be saved", async () => {
-    rendered = await renderWithApp(plugin, {
-      manifest,
-      locales,
-      api: {
-        get: vi.fn(async () => ({ data: { greeting: "Hello", notes: [] } })),
-        post: vi.fn(async () => {
-          throw new Error("offline");
-        }),
-      } as never,
+    mountKopiaTab();
+    await waitFor(() => {
+      expect(screen.getByText(/backend offline/i)).toBeTruthy();
     });
-    rendered.renderTab("hello-world", { isVisible: true });
-    await screen.findByText(locales.tab.empty);
-    fireEvent.change(screen.getByPlaceholderText(locales.tab.placeholder), {
-      target: { value: "note" },
-    });
-    fireEvent.click(screen.getByText(locales.tab.add));
-    expect(await screen.findByText(locales.tab.error)).toBeTruthy();
+    fireEvent.click(screen.getByText("S3/B2"));
+    expect(screen.getByText("S3/B2")).toBeTruthy();
   });
 });

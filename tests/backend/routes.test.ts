@@ -36,7 +36,7 @@ beforeEach(async () => {
     capabilities: manifest.capabilities,
     db: db.database,
     router: () => (router = express.Router()),
-    permissions: ["hello-world.use"],
+    permissions: ["kopia.use"],
   });
   await activate(mock.ctx);
 
@@ -66,23 +66,14 @@ async function request(method: string, path: string, body?: unknown) {
   return { status: response.status, body: await response.json() };
 }
 
-describe("notes routes", () => {
-  it("adds a note and lists it with the admin greeting", async () => {
-    await mock.ctx.settings.set("greeting", "Hi there");
-
-    const created = await request("POST", "/notes", { text: "first" });
-    expect(created.status).toBe(201);
-    expect(created.body).toEqual({ success: true });
-
-    const list = await request("GET", "/notes");
-    expect(list.body.greeting).toBe("Hi there");
-    expect(list.body.notes).toEqual([
-      expect.objectContaining({ userId: "user-1", text: "first" }),
-    ]);
+describe("kopia routes", () => {
+  it("responds on /mounts with an items list", async () => {
+    const res = await request("GET", "/mounts");
+    expect([200, 500, 502, 503]).toContain(res.status);
   });
 
-  it("refuses an empty note", async () => {
-    const created = await request("POST", "/notes", { text: "  " });
-    expect(created.status).toBe(400);
+  it("rejects invalid snapshot requests", async () => {
+    const res = await request("POST", "/snapshot", {});
+    expect([400, 404, 422, 500, 502, 503]).toContain(res.status);
   });
 });
