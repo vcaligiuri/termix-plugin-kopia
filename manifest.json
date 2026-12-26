@@ -1,14 +1,14 @@
 {
   "id": "kopia",
   "name": "Kopia",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "View repository status, list snapshots, and trigger backups for an existing local Kopia repo.",
   "author": {
     "name": "Victor"
   },
   "license": "Apache-2.0",
   "repository": "https://github.com/vcaligiuri/termix-plugin-kopia",
-  "docs": "https://github.com/your-org/termix-plugin-kopia",
+  "docs": "https://github.com/vcaligiuri/termix-plugin-kopia",
   "category": "Productivity",
   "icon": "HardDrive",
   "features": [
@@ -45,6 +45,7 @@
     "api": "^2.0.0"
   },
   "capabilities": [
+    "network:outbound",
     "network:serve",
     "ui:surface",
     "db:own",
@@ -76,38 +77,17 @@
     "settings": {
       "admin": [
         {
-          "key": "kopiaBin",
+          "key": "kopiaApiUrl",
           "type": "string",
-          "labelKey": "settings.admin.kopiaBin.label",
-          "descriptionKey": "settings.admin.kopiaBin.description",
-          "default": "kopia"
-        },
-        {
-          "key": "configFile",
-          "type": "string",
-          "labelKey": "settings.admin.configFile.label",
-          "descriptionKey": "settings.admin.configFile.description",
+          "labelKey": "settings.admin.kopiaApiUrl.label",
+          "descriptionKey": "settings.admin.kopiaApiUrl.description",
           "default": ""
         },
         {
-          "key": "repo3Name",
+          "key": "kopiaApiUser",
           "type": "string",
-          "labelKey": "settings.admin.repo3Name.label",
-          "descriptionKey": "settings.admin.repo3Name.description",
-          "default": ""
-        },
-        {
-          "key": "repo3Url",
-          "type": "string",
-          "labelKey": "settings.admin.repo3Url.label",
-          "descriptionKey": "settings.admin.repo3Url.description",
-          "default": ""
-        },
-        {
-          "key": "repo3Password",
-          "type": "string",
-          "labelKey": "settings.admin.repo3Password.label",
-          "descriptionKey": "settings.admin.repo3Password.description",
+          "labelKey": "settings.admin.kopiaApiUser.label",
+          "descriptionKey": "settings.admin.kopiaApiUser.description",
           "default": ""
         }
       ]

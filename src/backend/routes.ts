@@ -33,9 +33,12 @@ function extractCookies(res: globalThis.Response): string[] {
     .filter((pair): pair is string => Boolean(pair));
 }
 
-async function fetchKopiaSession(cfg: KopiaConfig): Promise<KopiaSession> {
+async function fetchKopiaSession(
+  cfg: KopiaConfig,
+  ctx: PluginContext,
+): Promise<KopiaSession> {
   const basic = Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64");
-  const res = await fetch(`${cfg.baseUrl}/`, {
+  const res = await ctx.fetch(`${cfg.baseUrl}/`, {
     headers: { Authorization: `Basic ${basic}` },
   });
   if (!res.ok) {
@@ -71,6 +74,7 @@ const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 
 async function getSession(
   cfg: KopiaConfig & { repoId?: string },
+  ctx: PluginContext,
   forceRefresh = false,
 ): Promise<KopiaSession> {
   const key = sessionKey(cfg);
@@ -78,7 +82,7 @@ async function getSession(
   if (!forceRefresh && cached && Date.now() < cached.expiresAt) return cached;
   let inflight = refreshPromises.get(key);
   if (!inflight) {
-    inflight = fetchKopiaSession(cfg).finally(() =>
+    inflight = fetchKopiaSession(cfg, ctx).finally(() =>
       refreshPromises.delete(key),
     );
     refreshPromises.set(key, inflight);
@@ -92,23 +96,50 @@ async function kopiaApi<T>(
   cfg: KopiaConfig,
   path: string,
   init: RequestInit = {},
+  ctx?: PluginContext,
 ): Promise<T> {
-  let session = await getSession(cfg, false);
+  let session = await getSession(cfg, ctx as PluginContext, false);
 
-  const send = (s: KopiaSession) =>
-    fetch(`${cfg.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        ...(init.headers || {}),
-        Authorization: `Basic ${Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64")}`,
-        Cookie: s.cookieHeader,
-        "X-Kopia-Csrf-Token": s.csrfToken,
-      },
+  const send = (s: KopiaSession) => {
+    const headers = new Headers(init.headers);
+    headers.set(
+      "Authorization",
+      `Basic ${Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64")}`,
+    );
+    headers.set("Cookie", s.cookieHeader);
+    headers.set("X-Kopia-Csrf-Token", s.csrfToken);
+    const headerRecord: Record<string, string> = {};
+    headers.forEach((value, key) => {
+      headerRecord[key] = value;
     });
+    const { redirect: rawRedirect, body: rawBody, ...restInit } = init;
+    const redirect: "error" | "manual" | undefined =
+      rawRedirect === "error" || rawRedirect === "manual"
+        ? rawRedirect
+        : undefined;
+    let body: string | undefined;
+    if (typeof rawBody === "string") {
+      body = rawBody;
+    } else if (rawBody instanceof ArrayBuffer) {
+      body = Buffer.from(rawBody).toString("utf8");
+    } else if (ArrayBuffer.isView(rawBody)) {
+      body = Buffer.from(
+        rawBody.buffer,
+        rawBody.byteOffset,
+        rawBody.byteLength,
+      ).toString("utf8");
+    }
+    return (ctx?.fetch ?? globalThis.fetch)(`${cfg.baseUrl}${path}`, {
+      ...restInit,
+      ...(redirect ? { redirect } : {}),
+      ...(body !== undefined ? { body } : {}),
+      headers: headerRecord,
+    });
+  };
 
   let res = await send(session);
   if (res.status === 401 || res.status === 403) {
-    session = await getSession(cfg, true);
+    session = await getSession(cfg, ctx as PluginContext, true);
     res = await send(session);
   }
 
@@ -363,11 +394,11 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
         return res.status(400).json({ error: "objectId is required" });
       try {
         const cfg = await getKopiaConfig(req);
-        const session = await getSession(cfg);
+        const session = await getSession(cfg, ctx);
         const basic = Buffer.from(`${cfg.user}:${cfg.pass}`).toString("base64");
         const cookieVal = (session as any).cookieHeader;
         const csrfVal = (session as any).csrfToken;
-        const r = await fetch(
+        const r = await (ctx?.fetch ?? fetch)(
           `${cfg.baseUrl}/api/v1/objects/${encodeURIComponent(objectId)}`,
           {
             headers: {

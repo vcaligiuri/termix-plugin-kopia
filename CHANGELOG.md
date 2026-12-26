@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+### Changed
+
+- Route outbound Kopia API and object download requests through `ctx.fetch`.
+- Add `network:outbound` capability, align admin settings keys, and fix the `docs` URL in `manifest.json`.
+
 ## 1.0.0
 
 ### Added
