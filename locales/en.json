@@ -79,6 +79,14 @@
       "kopiaRepo3Pass": {
         "label": "Repo 3 Password",
         "description": "Server password for Repo 3 (overrides env fallback if set)."
+      },
+      "kopiaReposJson": {
+        "label": "Repositories JSON (Dynamic Slots)",
+        "description": "Optional JSON array of repos [{id,label,url,user,pass,enabled}] to add/remove slots beyond or instead of Repo 1-3."
+      },
+      "kopiaReposConfigFile": {
+        "label": "Repositories Config File Path",
+        "description": "Optional server-side JSON file path defining repos (overrides matching IDs when set)."
       }
     }
   },

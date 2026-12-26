@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- Dynamic repository slots via `kopiaReposJson` (starting conceptually at 3 slots, add/remove supported).
+- Optional `kopiaReposConfigFile` loader for file-based repository definitions without baking secrets into the plugin.
+- `GET /repos` endpoint returning configured slot metadata (`id`, `label`, `source`, `enabled`).
+
+### Changed
+
+- Keep public manifest/locale defaults free of environment-specific hosts or credentials.
+
 ## 1.0.4
 
 ### Changed

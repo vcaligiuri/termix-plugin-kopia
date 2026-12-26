@@ -1,8 +1,8 @@
 {
   "id": "kopia",
   "name": "Kopia",
-  "version": "1.0.4",
-  "description": "View repository status, list snapshots, and trigger backups for an existing local Kopia repo.",
+  "version": "1.1.0",
+  "description": "Connect to Kopia server instances (local, B2, S3, or custom) with dynamic repo slots, UI settings, or an optional config file.",
   "author": {
     "name": "Victor"
   },
@@ -43,13 +43,23 @@
       "name": "KOPIA_REPO3_API_URL",
       "description": "Base HTTP URL for Repo 3 Kopia server API.",
       "secret": false
+    },
+    {
+      "name": "KOPIA_REPOS_CONFIG_FILE",
+      "description": "Optional path to a JSON file defining Kopia repository slots.",
+      "secret": false
     }
   ],
   "engine": {
     "termix": ">=26.11.2-0",
     "api": "^2.0.0"
   },
-  "capabilities": ["network:outbound", "network:serve", "ui:surface"],
+  "capabilities": [
+    "network:outbound",
+    "network:serve",
+    "ui:surface",
+    "files:own"
+  ],
   "sandbox": {
     "schedules": [],
     "events": []
@@ -155,6 +165,20 @@
           "type": "string",
           "labelKey": "settings.admin.kopiaRepo3Pass.label",
           "descriptionKey": "settings.admin.kopiaRepo3Pass.description",
+          "default": ""
+        },
+        {
+          "key": "kopiaReposJson",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaReposJson.label",
+          "descriptionKey": "settings.admin.kopiaReposJson.description",
+          "default": "[]"
+        },
+        {
+          "key": "kopiaReposConfigFile",
+          "type": "string",
+          "labelKey": "settings.admin.kopiaReposConfigFile.label",
+          "descriptionKey": "settings.admin.kopiaReposConfigFile.description",
           "default": ""
         }
       ]

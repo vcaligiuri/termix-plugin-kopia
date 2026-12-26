@@ -1,3 +1,5 @@
+import path from "node:path";
+import fs from "node:fs/promises";
 import type { Request, Response, Router } from "express";
 import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
 
@@ -165,61 +167,171 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
     next();
   });
 
+  type RepoSlotConfig = {
+    id: string;
+    label: string;
+    baseUrl: string;
+    user: string;
+    pass: string;
+    enabled: boolean;
+    source: "file" | "ui-json" | "ui-slot" | "env";
+  };
+
+  const loadReposFromFile = async (
+    filePath?: string,
+  ): Promise<RepoSlotConfig[]> => {
+    const trimmed = (filePath || "").trim();
+    if (!trimmed) return [];
+    const resolved = path.resolve(trimmed);
+    const raw = await fs.readFile(resolved, "utf8");
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.repos)
+        ? parsed.repos
+        : [];
+    return list
+      .filter((r: any) => r && r.id)
+      .map((r: any, idx: number) => ({
+        id: String(r.id),
+        label: String(r.label || r.id || `repo-${idx + 1}`),
+        baseUrl: String(r.url || r.baseUrl || "").replace(/\/+$/, ""),
+        user: String(r.user || ""),
+        pass: String(r.pass || r.password || ""),
+        enabled: r.enabled !== false,
+        source: "file" as const,
+      }));
+  };
+
+  const resolveAllRepos = async (): Promise<RepoSlotConfig[]> => {
+    const byId = new Map<string, RepoSlotConfig>();
+
+    for (const slot of ["1", "2", "3"] as const) {
+      const defaultLabel = slot === "1" ? "local" : slot === "2" ? "b2" : "s3";
+      const label = (
+        (await ctx.settings.get<string>(`kopiaRepo${slot}Label`)) ||
+        defaultLabel
+      ).trim();
+      const url = (
+        (await ctx.settings.get<string>(`kopiaRepo${slot}Url`)) || ""
+      )
+        .trim()
+        .replace(/\/+$/, "");
+      const user = (
+        (await ctx.settings.get<string>(`kopiaRepo${slot}User`)) || ""
+      ).trim();
+      const pass = (
+        (await ctx.settings.get<string>(`kopiaRepo${slot}Pass`)) || ""
+      ).trim();
+      const envUrl =
+        slot === "1"
+          ? (process.env.KOPIA_API_URL || "").trim()
+          : slot === "2"
+            ? (process.env.KOPIA_B2_API_URL || "").trim()
+            : (process.env.KOPIA_REPO3_API_URL || "").trim();
+      const envPass = (
+        process.env.KOPIA_API_PASS ||
+        process.env.KOPIA_SERVER_PASSWORD ||
+        ""
+      ).trim();
+
+      const finalUrl = url || envUrl;
+      const finalPass = pass || envPass;
+      if (finalUrl || finalPass || slot !== "3") {
+        byId.set(slot, {
+          id: slot,
+          label,
+          baseUrl: finalUrl,
+          user: user || (slot === "1" ? process.env.KOPIA_API_USER || "" : ""),
+          pass: finalPass,
+          enabled: Boolean(finalUrl),
+          source: url || user || pass ? "ui-slot" : "env",
+        });
+      }
+    }
+
+    const rawJson = (
+      (await ctx.settings.get<string>("kopiaReposJson")) || ""
+    ).trim();
+    if (rawJson) {
+      try {
+        const parsed = JSON.parse(rawJson);
+        if (Array.isArray(parsed)) {
+          for (const [i, r] of parsed.entries()) {
+            if (!r || !r.id) continue;
+            const id = String(r.id);
+            byId.set(id, {
+              id,
+              label: String(r.label || id || `repo-${i + 1}`),
+              baseUrl: String(r.url || r.baseUrl || "").replace(/\/+$/, ""),
+              user: String(r.user || ""),
+              pass: String(r.pass || r.password || ""),
+              enabled: r.enabled !== false,
+              source: "ui-json",
+            });
+          }
+        }
+      } catch {
+        // Ignore malformed JSON until fixed in Settings
+      }
+    }
+
+    const cfgFile = (
+      (await ctx.settings.get<string>("kopiaReposConfigFile")) ||
+      process.env.KOPIA_REPOS_CONFIG_FILE ||
+      ""
+    ).trim();
+    if (cfgFile) {
+      const fileRepos = await loadReposFromFile(cfgFile);
+      for (const r of fileRepos) {
+        const prev = byId.get(r.id);
+        byId.set(r.id, {
+          id: r.id,
+          label: r.label || prev?.label || r.id,
+          baseUrl: r.baseUrl || prev?.baseUrl || "",
+          user: r.user || prev?.user || "",
+          pass: r.pass || prev?.pass || "",
+          enabled: r.enabled,
+          source: "file",
+        });
+      }
+    }
+
+    return Array.from(byId.values());
+  };
+
   const getKopiaConfig = async (req: Request): Promise<KopiaConfig> => {
     const rawRepo = String(req.query?.repo ?? "1").toLowerCase();
-    const slot: "1" | "2" | "3" =
-      rawRepo === "2" || rawRepo === "b2" ? "2" : rawRepo === "3" ? "3" : "1";
-
-    const settingUrl = (
-      await ctx.settings.get<string>(`kopiaRepo${slot}Url`)
-    )?.trim();
-    const settingUser = (
-      await ctx.settings.get<string>(`kopiaRepo${slot}User`)
-    )?.trim();
-    const settingPass = (
-      await ctx.settings.get<string>(`kopiaRepo${slot}Pass`)
-    )?.trim();
-
-    const legacyUrl =
-      slot === "1"
-        ? (await ctx.settings.get<string>("kopiaApiUrl"))?.trim()
-        : "";
-    const legacyUser =
-      slot === "1"
-        ? (await ctx.settings.get<string>("kopiaApiUser"))?.trim()
-        : "";
-
-    const envUrl =
-      slot === "1"
-        ? process.env.KOPIA_API_URL || "http://172.29.0.1:51515"
-        : slot === "2"
-          ? process.env.KOPIA_B2_API_URL || "http://kopia-b2:51515"
-          : process.env.KOPIA_REPO3_API_URL || "";
-
-    const baseUrl = (settingUrl || legacyUrl || envUrl).replace(/\/+$/, "");
-    if (!baseUrl) {
-      throw new Error(`Repo ${slot} API URL is not configured`);
+    const lookupId = rawRepo === "b2" ? "2" : rawRepo;
+    const repos = await resolveAllRepos();
+    const slot = repos.find((r) => r.id === lookupId) || repos[0];
+    if (!slot || !slot.baseUrl) {
+      throw new Error(`Repository "${lookupId}" is not configured`);
     }
-
-    const user =
-      settingUser ||
-      legacyUser ||
-      (slot === "1" ? process.env.KOPIA_API_USER : "") ||
-      "victor";
-
-    const pass =
-      settingPass ||
-      process.env.KOPIA_API_PASS ||
-      process.env.KOPIA_SERVER_PASSWORD ||
-      "";
-    if (!pass) {
-      throw new Error(
-        `Repo ${slot} password is not set (UI setting or KOPIA_API_PASS/KOPIA_SERVER_PASSWORD)`,
-      );
+    if (!slot.pass) {
+      throw new Error(`Repository "${slot.id}" password is not configured`);
     }
-
-    return { baseUrl, user, pass };
+    return { baseUrl: slot.baseUrl, user: slot.user, pass: slot.pass };
   };
+
+  router.get("/repos", async (_req: Request, res: Response) => {
+    try {
+      const repos = await resolveAllRepos();
+      res.json({
+        repos: repos.map(({ id, label, baseUrl, enabled, source }) => ({
+          id,
+          label,
+          configured: Boolean(baseUrl),
+          enabled,
+          source,
+        })),
+      });
+    } catch (err: any) {
+      res
+        .status(500)
+        .json({ error: err?.message || "Failed to load repositories" });
+    }
+  });
 
   router.get("/status", async (req: Request, res: Response) => {
     try {
