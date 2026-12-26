@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+### Changed
+
+- Remove unused capabilities (`db:own`, `process:spawn`, `network:sockets`, `operations:provide`) from `manifest.json`.
+
 ## 1.0.2
 
 ### Changed

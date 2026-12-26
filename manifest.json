@@ -1,7 +1,7 @@
 {
   "id": "kopia",
   "name": "Kopia",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "View repository status, list snapshots, and trigger backups for an existing local Kopia repo.",
   "author": {
     "name": "Victor"
@@ -44,15 +44,7 @@
     "termix": ">=26.11.2-0",
     "api": "^2.0.0"
   },
-  "capabilities": [
-    "network:outbound",
-    "network:serve",
-    "ui:surface",
-    "db:own",
-    "process:spawn",
-    "network:sockets",
-    "operations:provide"
-  ],
+  "capabilities": ["network:outbound", "network:serve", "ui:surface"],
   "sandbox": {
     "schedules": [],
     "events": []
